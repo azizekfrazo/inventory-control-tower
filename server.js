@@ -4,6 +4,10 @@ const path = require('path');
 const cors = require('cors');
 const Database = require('better-sqlite3');
 
+// Run migrations for new modules
+const { runMigrations } = require('./migrations');
+runMigrations();
+
 const app = express();
 const PORT = process.env.PORT || 3000;
 
@@ -486,6 +490,82 @@ app.get('/api/therapy-areas', (req, res) => {
     db.close();
   }
 });
+
+// ── New Module Routes ─────────────────────────────────────────────────────────
+const redistributionRoutes = require('./routes/redistribution');
+const reportsRoutes        = require('./routes/reports');
+const replenishmentRoutes  = require('./routes/replenishment');
+const alertsRoutes         = require('./routes/alerts');
+const digestRoutes         = require('./routes/digest');
+
+app.use('/api/redistribution', redistributionRoutes);
+app.use('/api/reports',        reportsRoutes);
+app.use('/api/replenishment',  replenishmentRoutes);
+app.use('/api/alerts',         alertsRoutes);
+app.use('/api/digest',         digestRoutes);
+
+// ── Demo Data Seeder (new module tables) ─────────────────────────────────────
+app.post('/api/demo/seed', (req, res) => {
+  try {
+    const db = require('./db');
+
+    // Clear existing demo data
+    db.exec('DELETE FROM write_off_records; DELETE FROM alert_users; DELETE FROM digest_subscribers; DELETE FROM alert_log; DELETE FROM transfer_requests;');
+
+    // Add extra inventory positions to generate redistribution recommendations
+    try {
+      db.prepare("INSERT OR IGNORE INTO inventory_positions (batch_id, stockist_id, quantity, avg_daily_sales) VALUES ('B001','S006',15,9.5)").run();
+      db.prepare("INSERT OR IGNORE INTO inventory_positions (batch_id, stockist_id, quantity, avg_daily_sales) VALUES ('B003','S013',20,8.0)").run();
+      db.prepare("INSERT OR IGNORE INTO inventory_positions (batch_id, stockist_id, quantity, avg_daily_sales) VALUES ('B001','S015',10,7.0)").run();
+    } catch(_) {}
+
+    // Seed write-off records (past months)
+    const woInsert = db.prepare(`
+      INSERT INTO write_off_records (batch_id, stockist_id, product_id, quantity, trade_price, write_off_value, write_off_date, region, therapy_area, notes)
+      VALUES (?,?,?,?,?,?,?,?,?,?)
+    `);
+    const writeOffs = [
+      ['B001', 'S004', 'P001', 180, 42.50, 7650.00,  '2026-03-15', 'South',     'Diabetology',        'Batch not moving — chronic segment slowdown'],
+      ['B003', 'S007', 'P003', 120, 68.00, 8160.00,  '2026-04-10', 'East',      'Cardiology',         'Late detection — MR territory reassignment'],
+      ['B005', 'S004', 'P007', 5,   4200.00,21000.00,'2026-06-16', 'South',     'Oncology',           'Cold chain batch expired — immediate write-off'],
+      ['B002', 'S002', 'P002', 45,  285.00, 12825.00,'2026-05-20', 'North',     'Diabetology',        'Cold chain logistics failure'],
+      ['B004', 'S006', 'P008', 10,  1850.00,18500.00,'2026-02-28', 'South',     'Oncology',           'Low institutional demand this quarter'],
+    ];
+    for (const wo of writeOffs) woInsert.run(...wo);
+
+    // Seed alert users
+    const auInsert = db.prepare('INSERT INTO alert_users (name,phone,role,territory,whatsapp,sms_fallback) VALUES (?,?,?,?,?,?)');
+    auInsert.run('Rahul Sharma', '919876543210', 'mr',      'S001,S002,S003', 1, 0);
+    auInsert.run('Priya Nair',   '919765432109', 'asm',     'S004,S005,S006', 1, 1);
+    auInsert.run('Vikram Patel', '919654321098', 'manager', '',               1, 0);
+
+    // Seed digest subscribers
+    const dsInsert = db.prepare('INSERT INTO digest_subscribers (name,email,role,region) VALUES (?,?,?,?)');
+    dsInsert.run('Anand Kumar',  'anand@ekfrazo.in',  'national',     '');
+    dsInsert.run('Sneha Reddy',  'sneha@ekfrazo.in',  'rsm',          'South');
+    dsInsert.run('Ravi Mehta',   'ravi@ekfrazo.in',   'brand_manager','');
+
+    res.json({ success: true, message: 'Demo data seeded for all new modules' });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Check if database has seed data
+app.get('/api/status', (req, res) => {
+  try {
+    const db = require('./db');
+    const productCount = db.prepare('SELECT COUNT(*) as c FROM products').get().c;
+    const hasNewData = db.prepare('SELECT COUNT(*) as c FROM write_off_records').get().c;
+    res.json({ seeded: productCount > 0, hasModuleData: hasNewData > 0, productCount });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ── Cron Jobs ─────────────────────────────────────────────────────────────────
+require('./cron/alertCron');
+require('./cron/digestCron');
 
 // ── SPA fallback ──────────────────────────────────────────────────────────────
 app.get('*', (req, res) => {

@@ -1742,3 +1742,151 @@ input, select, textarea { font-family: inherit; }
   .geo-role-bar { flex-wrap: wrap; }
 }
 
+/* ── Page Tabs (new modules) ───────────────────────────────────────────────── */
+.page-tabs {
+  display: flex;
+  gap: 2px;
+  margin-bottom: 20px;
+  background: var(--bg-surface);
+  border: 1px solid var(--bg-border);
+  border-radius: 8px;
+  padding: 4px;
+  width: fit-content;
+}
+
+.page-tab {
+  padding: 7px 16px;
+  font-size: 13px;
+  color: var(--text-secondary);
+  border-radius: 5px;
+  cursor: pointer;
+  transition: all 150ms;
+  font-family: inherit;
+  border: none;
+  background: none;
+  white-space: nowrap;
+}
+
+.page-tab:hover { color: var(--text-primary); }
+
+.page-tab.active {
+  background: var(--accent-muted);
+  color: var(--accent-hover);
+  font-weight: 500;
+}
+
+.tab-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-surface-2);
+  color: var(--text-muted);
+  font-size: 10px;
+  font-family: 'DM Mono', monospace;
+  border-radius: 10px;
+  padding: 1px 6px;
+  margin-left: 6px;
+  min-width: 18px;
+}
+
+.page-tab.active .tab-count {
+  background: rgba(99,102,241,0.2);
+  color: var(--accent);
+}
+
+/* ── Toast Notifications ──────────────────────────────────────────────────── */
+.toast {
+  position: fixed;
+  bottom: 24px;
+  right: 24px;
+  z-index: 2000;
+  padding: 12px 20px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  box-shadow: 0 4px 20px rgba(0,0,0,0.4);
+  transform: translateY(20px);
+  opacity: 0;
+  transition: all 300ms ease;
+  max-width: 360px;
+}
+
+.toast.toast-show { transform: translateY(0); opacity: 1; }
+
+.toast-success { background: #0f2a1e; border: 1px solid rgba(16,185,129,0.3); color: var(--healthy); }
+.toast-warning { background: #1a1200; border: 1px solid rgba(245,158,11,0.3); color: var(--warning); }
+.toast-error   { background: #1a0a0a; border: 1px solid rgba(239,68,68,0.3);  color: var(--critical); }
+
+/* ── Table Scroll Wrapper ─────────────────────────────────────────────────── */
+.table-scroll {
+  overflow-x: auto;
+}
+
+.table-scroll::-webkit-scrollbar { height: 4px; }
+.table-scroll::-webkit-scrollbar-track { background: transparent; }
+.table-scroll::-webkit-scrollbar-thumb { background: var(--bg-border); border-radius: 2px; }
+
+/* ── Form Components (modals) ─────────────────────────────────────────────── */
+.form-group {
+  margin-bottom: 14px;
+}
+
+.form-label {
+  display: block;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  margin-bottom: 6px;
+}
+
+.form-input {
+  width: 100%;
+  background: var(--bg-surface-2);
+  border: 1px solid var(--bg-border);
+  color: var(--text-primary);
+  padding: 8px 12px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-family: inherit;
+  outline: none;
+  transition: border-color 150ms;
+  box-sizing: border-box;
+}
+
+.form-input:focus { border-color: var(--accent); }
+.form-input option { background: var(--bg-surface-2); }
+textarea.form-input { resize: vertical; min-height: 80px; }
+
+/* ── Font helpers ─────────────────────────────────────────────────────────── */
+.font-mono { font-family: 'DM Mono', monospace; }
+.text-muted { color: var(--text-muted); }
+
+/* ── Demo Banner ──────────────────────────────────────────────────────────── */
+.demo-banner {
+  background: linear-gradient(90deg, rgba(99,102,241,0.1), rgba(6,182,212,0.08));
+  border: 1px solid rgba(99,102,241,0.25);
+  border-radius: 8px;
+  padding: 14px 20px;
+  margin-bottom: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.demo-banner-text {
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.demo-banner-text strong { color: var(--accent-hover); }
+
+/* ── Recommendation Card Arrow ────────────────────────────────────────────── */
+.rec-card { transition: opacity 350ms ease; }
+
+/* ── Replenishment card ───────────────────────────────────────────────────── */
+.stockist-repl-card { transition: all 200ms; }
+.stockist-repl-card:hover { border-color: rgba(99,102,241,0.3); }
+

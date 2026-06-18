@@ -1,0 +1,6 @@
+✓ Migrations complete
+✓ Alert cron scheduled (daily 2:30 AM UTC)
+✓ Digest cron scheduled (Mondays 1:30 AM UTC)
+
+  Inventory Control Tower running at http://localhost:3000
+

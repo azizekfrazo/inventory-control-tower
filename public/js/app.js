@@ -3,6 +3,11 @@ import { renderBatches }   from './batches.js';
 import { renderStockists } from './stockists.js';
 import { renderAI }        from './ai-assistant.js';
 import { renderGeoInventory } from './geo-inventory.js';
+import { renderRedistribution } from './redistribution.js';
+import { renderReplenishment }  from './replenishment.js';
+import { renderWriteOff }       from './writeoff.js';
+import { renderAlerts }         from './alerts-mgmt.js';
+import { renderDigest }         from './digest-mgmt.js';
 
 export const API_BASE = '';
 
@@ -47,11 +52,16 @@ export function clearCharts() {
 // ── Router ─────────────────────────────────────────────────────────────────────
 
 const routes = {
-  '/':          { render: renderDashboard,    title: 'Overview',         page: 'overview'  },
-  '/batches':   { render: renderBatches,      title: 'Batch Explorer',   page: 'batches'   },
-  '/stockists': { render: renderStockists,    title: 'Stockist View',    page: 'stockists' },
-  '/geo':       { render: renderGeoInventory, title: 'Geo Inventory',    page: 'geo'       },
-  '/ai':        { render: renderAI,           title: 'AI Assistant',     page: 'ai'        },
+  '/':               { render: renderDashboard,      title: 'Overview',              page: 'overview'      },
+  '/batches':        { render: renderBatches,         title: 'Batch Explorer',        page: 'batches'       },
+  '/stockists':      { render: renderStockists,       title: 'Stockist View',         page: 'stockists'     },
+  '/geo':            { render: renderGeoInventory,    title: 'Geo Inventory',         page: 'geo'           },
+  '/redistribution': { render: renderRedistribution,  title: 'Redistribution Planner',page: 'redistribution'},
+  '/replenishment':  { render: renderReplenishment,   title: 'Replenishment Planner', page: 'replenishment' },
+  '/writeoff':       { render: renderWriteOff,        title: 'P&L Write-Off Report',  page: 'writeoff'      },
+  '/alerts':         { render: renderAlerts,          title: 'Alert Management',      page: 'alerts'        },
+  '/digest':         { render: renderDigest,          title: 'Digest & Notifications',page: 'digest'        },
+  '/ai':             { render: renderAI,              title: 'AI Assistant',          page: 'ai'            },
 };
 
 function getRoute(pathname) {
