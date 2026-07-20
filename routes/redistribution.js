@@ -24,7 +24,7 @@ router.get('/recommendations', (req, res) => {
       JOIN batches b ON ip.batch_id = b.id
       JOIN products p ON b.product_id = p.id
       JOIN stockists s ON ip.stockist_id = s.id
-      WHERE julianday(b.expiry_date) - julianday('now') <= 60
+      WHERE julianday(b.expiry_date) - julianday('now') <= 90
         AND julianday(b.expiry_date) - julianday('now') > 0
         AND ip.quantity > 0
       ORDER BY dte ASC

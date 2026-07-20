@@ -1,4 +1,5 @@
 const db = require('../db');
+const { CLIENT_CONFIG } = require('../config');
 
 async function buildDigestData(region) {
   const rf = region ? `AND s.region = '${region.replace(/'/g, "''")}'` : '';
@@ -13,15 +14,15 @@ async function buildDigestData(region) {
     JOIN batches b ON i.batch_id = b.id
     JOIN products p ON b.product_id = p.id
     JOIN stockists s ON i.stockist_id = s.id
-    WHERE julianday(b.expiry_date) - julianday('now') <= 30 AND i.quantity > 0 ${rf}
+    WHERE julianday(b.expiry_date) - julianday('now') <= 90 AND i.quantity > 0 ${rf}
     GROUP BY b.id ORDER BY risk_value_inr DESC LIMIT 5
   `).all();
 
   const weeklyStats = db.prepare(`
     SELECT
-      COUNT(DISTINCT CASE WHEN julianday(b.expiry_date)-julianday('now')<=30 THEN b.id END) as critical_count,
-      COUNT(DISTINCT CASE WHEN julianday(b.expiry_date)-julianday('now')<=60 THEN b.id END) as warning_count,
-      SUM(CASE WHEN julianday(b.expiry_date)-julianday('now')<=60 THEN i.quantity*p.trade_price ELSE 0 END) as total_at_risk_inr
+      COUNT(DISTINCT CASE WHEN julianday(b.expiry_date)-julianday('now')<=90 THEN b.id END) as critical_count,
+      COUNT(DISTINCT CASE WHEN julianday(b.expiry_date)-julianday('now')<=270 THEN b.id END) as warning_count,
+      SUM(CASE WHEN julianday(b.expiry_date)-julianday('now')<=270 THEN i.quantity*p.trade_price ELSE 0 END) as total_at_risk_inr
     FROM inventory_positions i
     JOIN batches b ON i.batch_id = b.id
     JOIN products p ON b.product_id = p.id
@@ -37,7 +38,7 @@ async function buildDigestData(region) {
     JOIN batches b ON i.batch_id = b.id
     JOIN products p ON b.product_id = p.id
     JOIN stockists s ON i.stockist_id = s.id
-    WHERE julianday(b.expiry_date)-julianday('now')<=30 AND i.quantity>0 ${rf}
+    WHERE julianday(b.expiry_date)-julianday('now')<=90 AND i.quantity>0 ${rf}
     GROUP BY s.id ORDER BY exposure_inr DESC LIMIT 3
   `).all();
 
@@ -73,7 +74,7 @@ function buildHtmlEmail(data, narrative, recipientName, period) {
 <div style="background:linear-gradient(135deg,#0d1b2e,#1a2744);padding:28px 32px;border-bottom:1px solid #30363d;">
 <div style="font-size:12px;color:#58a6ff;font-weight:600;letter-spacing:1px;text-transform:uppercase;margin-bottom:8px;">Weekly Intelligence Digest</div>
 <h1 style="color:#e6edf3;font-size:20px;margin:0 0 6px;">Inventory Risk Summary</h1>
-<div style="color:#8b949e;font-size:13px;">${period} · Hi ${recipientName}</div>
+<div style="color:#8b949e;font-size:13px;">${period} · Hi ${recipientName} · ${CLIENT_CONFIG.name}</div>
 </div>
 <div style="display:flex;padding:20px 32px;gap:16px;border-bottom:1px solid #30363d;">
 <div style="flex:1;background:#0d1117;border:1px solid #30363d;border-radius:8px;padding:14px;text-align:center;">
@@ -105,8 +106,8 @@ function buildHtmlEmail(data, narrative, recipientName, period) {
 </tr></thead><tbody>${batchRows}</tbody></table>
 </div>
 <div style="padding:20px 32px;text-align:center;">
-<a href="${process.env.APP_URL || 'http://localhost:3000'}" style="display:inline-block;background:#58a6ff;color:#0d1117;font-weight:600;font-size:13px;padding:10px 24px;border-radius:6px;text-decoration:none;">Open Control Tower →</a>
-<div style="margin-top:16px;font-size:11px;color:#8b949e;">Ekfrazo · Inventory Ageing & Near-Expiry Control Tower</div>
+<a href="${process.env.APP_URL || 'http://localhost:3000'}" style="display:inline-block;background:#58a6ff;color:#0d1117;font-weight:600;font-size:13px;padding:10px 24px;border-radius:6px;text-decoration:none;">Open Near-Expiry Intelligence →</a>
+<div style="margin-top:16px;font-size:11px;color:#8b949e;">Ekfrazo · Near-Expiry Intelligence</div>
 </div>
 </div>
 </body></html>`;
@@ -136,7 +137,7 @@ async function sendWeeklyDigest() {
       const narrative = await generateNarrative(data);
       const html = buildHtmlEmail(data, narrative, sub.name, period);
       await transporter.sendMail({
-        from: `"Ekfrazo Control Tower" <${process.env.DIGEST_EMAIL_FROM}>`,
+        from: `"Near-Expiry Intelligence" <${process.env.DIGEST_EMAIL_FROM}>`,
         to: sub.email,
         subject: `📊 Weekly Inventory Risk Digest – ${period}`,
         html

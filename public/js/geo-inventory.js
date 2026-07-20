@@ -1,4 +1,5 @@
 import { API_BASE, formatRupees } from './app.js';
+import { initSupplyChainMap, destroySupplyChainMap } from './geo-supply-chain-map.js';
 
 // ── Module state ──────────────────────────────────────────────────────────────
 
@@ -6,10 +7,19 @@ let allStockists = [];
 let allBatches   = [];
 let currentRole  = 'general_manager';
 let navStack     = [];  // [{level, label, region?, state?, stockistId?}]
+let geoMap          = null; // Leaflet map instance
+let mapGenerationId = 0;   // increments on each view change; cancels stale async map inits
 
 // ── Entry point ────────────────────────────────────────────────────────────────
 
 export async function renderGeoInventory(container) {
+  // Destroy any previous map instances before rebuilding the DOM
+  destroySupplyChainMap();
+  if (geoMap) {
+    try { geoMap.remove(); } catch(e) {}
+    geoMap = null;
+  }
+
   try {
     [allStockists, allBatches] = await Promise.all([
       fetch(`${API_BASE}/api/stockists`).then(r => r.json()),
@@ -140,7 +150,7 @@ function bindShellEvents() {
       if (state) {
         navStack = [{ level: 'state', state, label: state }];
       } else {
-        navStack = [{ level: 'india', label: 'India' }];
+        navStack = [{ level: 'india', label: '🇮🇳 All India' }];
       }
       renderView();
     }
@@ -157,7 +167,7 @@ function bindShellEvents() {
       if (stateVal) {
         navStack = [{ level: 'state', state: stateVal, label: stateVal }];
       } else {
-        navStack = [{ level: 'india', label: 'India' }];
+        navStack = [{ level: 'india', label: '🇮🇳 All India' }];
       }
       renderView();
     }
@@ -200,18 +210,18 @@ function applyRole(role) {
   if (role === 'general_manager') {
     stateGroup.style.display    = 'none';
     districtGroup.style.display = 'none';
-    navStack = [{ level: 'india', label: 'India' }];
+    navStack = [{ level: 'india', label: '🇮🇳 All India' }];
   } else if (role === 'state_owner') {
     stateGroup.style.display    = 'flex';
     districtGroup.style.display = 'none';
     stateSelect.value = '';
-    navStack = [{ level: 'india', label: 'India' }];
+    navStack = [{ level: 'india', label: '🇮🇳 All India' }];
   } else if (role === 'district_manager') {
     stateGroup.style.display    = 'flex';
     districtGroup.style.display = 'flex';
     stateSelect.value = '';
     document.getElementById('district-select').innerHTML = '<option value="">— Select —</option>';
-    navStack = [{ level: 'india', label: 'India' }];
+    navStack = [{ level: 'india', label: '🇮🇳 All India' }];
   }
 
   renderView();
@@ -263,7 +273,8 @@ function renderView() {
 
   if (top.level === 'india')     renderRegionTable(content);
   else if (top.level === 'region')   renderStateTable(content, top.region);
-  else if (top.level === 'state')    renderStockistTable(content, top.state);
+  else if (top.level === 'state')    renderCityTable(content, top.state);
+  else if (top.level === 'city')     renderStockistTable(content, top.state, top.city);
   else if (top.level === 'stockist') renderBatchTable(content, top.stockistId);
 }
 
@@ -308,7 +319,7 @@ function updateSidebar() {
     const totalExposure = visible.reduce((s, x) => s + (x.risk_value || 0), 0);
     const highRisk      = visible.filter(s => s.risk_score >= 70).length;
     const coldChain     = visible.filter(s => s.has_cold_chain_risk).length;
-    const critBatches   = allBatches.filter(b => b.tier === 'critical').length;
+    const critBatches   = allBatches.filter(b => b.tier === 'expired' || b.tier === 'most-critical' || b.tier === 'critical').length;
 
     const scopeLabel = top.level === 'india'    ? 'Regions'    :
                        top.level === 'region'   ? 'States'     :
@@ -349,14 +360,17 @@ function updateSidebar() {
   // Alerts
   const alertEl = document.getElementById('sidebar-alerts');
   if (alertEl) {
-    const critical = allBatches.filter(b => b.tier === 'critical').slice(0, 5);
+    const critical = allBatches.filter(b => b.tier === 'expired' || b.tier === 'most-critical' || b.tier === 'critical').slice(0, 5);
     if (critical.length === 0) {
       alertEl.innerHTML = '<div class="geo-alert geo-alert-ok">✓ No critical batches</div>';
     } else {
       alertEl.innerHTML = critical.map(b => `
-        <div class="geo-alert geo-alert-critical">
-          <div class="alert-product">${b.product_name}</div>
-          <div class="alert-meta">${b.batch_number} · <strong>${b.days_to_expiry}d</strong></div>
+        <div class="geo-alert geo-alert-critical" style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+          <a href="/batches?batchId=${b.id}" class="geo-alert-item" style="flex:1;min-width:0">
+            <div class="alert-product">${b.product_name}</div>
+            <div class="alert-meta">${b.batch_number} · <strong>${b.days_to_expiry}d</strong></div>
+          </a>
+          <button class="btn-create-task" style="flex-shrink:0" onclick="event.stopPropagation();openTaskModal('${b.id}', '${b.batch_number}', '${b.product_name.replace(/'/g, "\\'")}', ${b.days_to_expiry}, ${Math.round(b.risk_value || 0)})">+ Task</button>
         </div>
       `).join('');
     }
@@ -388,7 +402,7 @@ function updateSidebar() {
         if (!s) return;
         const region = s.region;
         navStack = [
-          { level: 'india',    label: 'India'  },
+          { level: 'india',    label: '🇮🇳 All India'  },
           { level: 'region',   region,          label: region  },
           { level: 'state',    state: s.state,  label: s.state },
           { level: 'stockist', stockistId: s.id, label: s.name },
@@ -443,6 +457,115 @@ function th(label, extra = '') {
   return `<th ${extra}>${label}</th>`;
 }
 
+// ── Map section HTML ──────────────────────────────────────────────────────────
+
+function scMapSectionHTML() {
+  return `
+    <div class="map-section-card">
+      <div class="map-section-header">
+        <h3 class="map-title" id="sc-map-title">Supply Chain Hierarchy — All India</h3>
+        <div class="map-legend" id="sc-map-legend"></div>
+      </div>
+      <div id="geo-inventory-map" style="height:450px;width:100%;border-radius:8px;"></div>
+    </div>
+  `;
+}
+
+function mapSectionHTML(title) {
+  return `
+    <div class="map-section-card">
+      <div class="map-section-header">
+        <h3 class="map-title">${title}</h3>
+        <div class="map-legend">
+          <span class="legend-item legend-critical"><span class="legend-dot"></span> Critical (&lt;90 days)</span>
+          <span class="legend-item legend-warning"><span class="legend-dot"></span> Warning (90–270 days)</span>
+          <span class="legend-item legend-safe"><span class="legend-dot"></span> Safe (&gt;270 days)</span>
+        </div>
+      </div>
+      <div id="geo-inventory-map" style="height:420px;width:100%;border-radius:8px;"></div>
+    </div>
+  `;
+}
+
+// ── Geo Map helpers ────────────────────────────────────────────────────────────
+
+function getRiskColour(days) {
+  if (days <=  90) return '#D32F2F';
+  if (days <= 270) return '#E67E22';
+  return '#27AE60';
+}
+
+function getRiskLabelInfo(days) {
+  if (days <=  90) return { label: 'Critical', cls: 'popup-status-critical' };
+  if (days <= 270) return { label: 'Warning',  cls: 'popup-status-warning'  };
+  return                   { label: 'Safe',     cls: 'popup-status-safe'     };
+}
+
+// fitToMarkers=true auto-zooms to the marker bounds (used for region/state views)
+function initGeoInventoryMap(stockists, fitToMarkers) {
+  if (geoMap) {
+    try { geoMap.remove(); } catch(e) {}
+    geoMap = null;
+  }
+
+  const el = document.getElementById('geo-inventory-map');
+  if (!el) return;
+
+  if (typeof L === 'undefined') {
+    el.innerHTML = '<div style="display:flex;align-items:center;justify-content:center;height:100%;color:#718096;font-size:13px;">Map library unavailable — check network connection</div>';
+    return;
+  }
+
+  geoMap = L.map('geo-inventory-map', { zoomControl: true }).setView([22.5937, 78.9629], 5);
+
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '&copy; <a href="https://openstreetmap.org">OpenStreetMap</a> contributors',
+    maxZoom: 18
+  }).addTo(geoMap);
+
+  const markerGroup = L.featureGroup();
+
+  stockists.forEach(function(s) {
+    if (!s.lat || !s.lng) return;
+
+    const daysMin  = (s.min_days_to_expiry !== null && s.min_days_to_expiry !== undefined) ? s.min_days_to_expiry : 999;
+    const colour   = getRiskColour(daysMin);
+    const risk     = getRiskLabelInfo(daysMin);
+    const batches  = s.batches_at_risk || s.critical_batches || 0;
+    const exposure = s.risk_value || s.financial_exposure || 0;
+    const formatted = '₹' + (exposure / 100000).toFixed(1) + 'L';
+
+    const marker = L.circleMarker([s.lat, s.lng], {
+      radius:      batches > 5 ? 12 : batches > 2 ? 9 : 7,
+      fillColor:   colour,
+      color:       '#FFFFFF',
+      weight:      2,
+      opacity:     1,
+      fillOpacity: 0.85
+    });
+
+    marker.bindPopup(`
+      <div class="popup-name">${s.name}</div>
+      <div style="color:#718096;font-size:12px">${s.city ? s.city + ', ' : ''}${s.state || ''}</div>
+      <div class="${risk.cls}" style="margin-top:4px">&#9651; ${risk.label} &mdash; ${batches} batch${batches !== 1 ? 'es' : ''}</div>
+      <div style="margin-top:2px">Exposure: <strong>${formatted}</strong></div>
+      <div style="color:#718096;font-size:11px;margin-top:4px">Min expiry: ${daysMin === 999 ? 'N/A' : daysMin + ' days'}</div>
+    `);
+
+    markerGroup.addLayer(marker);
+  });
+
+  markerGroup.addTo(geoMap);
+
+  if (fitToMarkers && markerGroup.getLayers().length > 0) {
+    geoMap.fitBounds(markerGroup.getBounds().pad(0.3), { maxZoom: 9 });
+  }
+
+  setTimeout(function() { if (geoMap) geoMap.invalidateSize(true); }, 100);
+  setTimeout(function() { if (geoMap) geoMap.invalidateSize(true); }, 300);
+  setTimeout(function() { if (geoMap) geoMap.invalidateSize(true); }, 600);
+}
+
 // ── Level 0: Region table ──────────────────────────────────────────────────────
 
 function renderRegionTable(content) {
@@ -475,6 +598,7 @@ function renderRegionTable(content) {
   `;
 
   content.innerHTML = `
+    ${scMapSectionHTML()}
     <div class="geo-table-header">
       <h3 class="geo-table-title">All India — Regional Overview</h3>
       <span class="geo-table-hint">Click a row to drill into states</span>
@@ -483,11 +607,44 @@ function renderRegionTable(content) {
   `;
 
   bindDrills(content);
+  const genId = ++mapGenerationId;
+  requestAnimationFrame(function() {
+    if (genId !== mapGenerationId) return;
+    initSupplyChainMap('geo-inventory-map');
+  });
+}
+
+// Fetch real geo data (with min_days_to_expiry) then init the India-level map.
+// genId guards against the user navigating to a region/state view before the fetch completes.
+async function loadAndRenderMap(genId) {
+  await new Promise(resolve => requestAnimationFrame(resolve));
+  if (genId !== mapGenerationId) return;
+
+  try {
+    const res = await fetch(`${API_BASE}/api/stockists/geo`);
+    if (genId !== mapGenerationId) return;
+    if (res.ok) {
+      const json = await res.json();
+      const data = (json.stockists || json.data || json);
+      if (Array.isArray(data) && data.length > 0) {
+        if (genId !== mapGenerationId) return;
+        initGeoInventoryMap(data, false);
+        return;
+      }
+    }
+  } catch (e) { /* fall through to stockist-derived data */ }
+
+  if (genId !== mapGenerationId) return;
+  initGeoInventoryMap(allStockists.map(s => ({
+    ...s,
+    min_days_to_expiry: s.risk_score >= 70 ? 20 : s.risk_score >= 50 ? 45 : 80
+  })), false);
 }
 
 // ── Level 1: State table ───────────────────────────────────────────────────────
 
 function renderStateTable(content, region) {
+  destroySupplyChainMap();
   const states = statesInRegion(region);
 
   const rowsHTML = states.map(state => {
@@ -515,6 +672,7 @@ function renderStateTable(content, region) {
   `;
 
   content.innerHTML = `
+    ${mapSectionHTML(region + ' Region — Distribution Map')}
     <div class="geo-table-header">
       <h3 class="geo-table-title">${region} Region — State Breakdown</h3>
       <span class="geo-table-hint">Click a state to view stockists</span>
@@ -523,12 +681,79 @@ function renderStateTable(content, region) {
   `;
 
   bindDrills(content);
+
+  const genId = ++mapGenerationId;
+  requestAnimationFrame(function() {
+    if (genId !== mapGenerationId) return;
+    const regionStockists = allStockists
+      .filter(s => s.region === region)
+      .map(s => ({
+        ...s,
+        min_days_to_expiry: s.risk_score >= 70 ? 20 : s.risk_score >= 50 ? 45 : 80
+      }));
+    initGeoInventoryMap(regionStockists, true);
+  });
 }
 
-// ── Level 2: Stockist table ────────────────────────────────────────────────────
+// ── Level 2: City table ─────────────────────────────────────────────────────────
 
-function renderStockistTable(content, state) {
-  const stockists = allStockists.filter(s => s.state === state);
+function renderCityTable(content, state) {
+  destroySupplyChainMap();
+  const cities = [...new Set(allStockists.filter(s => s.state === state).map(s => s.city))].sort();
+
+  const rowsHTML = cities.map(city => {
+    const stockists = allStockists.filter(s => s.state === state && s.city === city);
+    const agg = aggregateStockists(stockists);
+    if (!agg) return '';
+
+    return `
+      <tr class="geo-row clickable" data-action="city" data-state="${state}" data-city="${city}">
+        <td class="col-name">${city}</td>
+        <td>${statusBadge(agg.health)}</td>
+        <td class="col-num">${agg.health}%</td>
+        <td class="col-num">${agg.stockist_count}</td>
+        <td class="col-num ${agg.batches_at_risk > 0 ? 'val-warn' : ''}">${agg.batches_at_risk}</td>
+        <td class="col-val">${formatRupees(agg.risk_value)}</td>
+        <td class="col-arrow">›</td>
+      </tr>
+    `;
+  }).join('');
+
+  const head = `
+    ${th('City')}${th('Status')}${th('Health %', 'class="col-num"')}
+    ${th('Stockists', 'class="col-num"')}${th('Batches at Risk', 'class="col-num"')}
+    ${th('Risk Exposure', 'class="col-val"')}${th('')}
+  `;
+
+  content.innerHTML = `
+    ${mapSectionHTML(state + ' — City Breakdown')}
+    <div class="geo-table-header">
+      <h3 class="geo-table-title">${state} — Cities</h3>
+      <span class="geo-table-hint">Click a city to view distribution points</span>
+    </div>
+    ${tableWrap(head, rowsHTML)}
+  `;
+
+  bindDrills(content);
+
+  const genId = ++mapGenerationId;
+  requestAnimationFrame(function() {
+    if (genId !== mapGenerationId) return;
+    const stateStockists = allStockists
+      .filter(s => s.state === state)
+      .map(s => ({
+        ...s,
+        min_days_to_expiry: s.risk_score >= 70 ? 20 : s.risk_score >= 50 ? 45 : 80
+      }));
+    initGeoInventoryMap(stateStockists, true);
+  });
+}
+
+// ── Level 3: Stockist table ─────────────────────────────────────────────────────
+
+function renderStockistTable(content, state, city) {
+  destroySupplyChainMap();
+  const stockists = allStockists.filter(s => s.state === state && (!city || s.city === city));
 
   const rowsHTML = stockists.map(s => {
     const riskColor = s.risk_score >= 70 ? 'var(--critical)' : s.risk_score >= 50 ? 'var(--warning)' : 'var(--healthy)';
@@ -536,12 +761,12 @@ function renderStockistTable(content, state) {
     const typeLabel = typeMap[s.type] || s.type.toUpperCase();
 
     return `
-      <tr class="geo-row clickable" data-action="stockist" data-stockist-id="${s.id}">
+      <tr class="geo-row clickable" data-action="stockist" data-stockist-id="${s.id}" data-town="${s.town || s.city}">
         <td class="col-name">
           ${s.name}
           ${s.has_cold_chain_risk ? '<span class="cold-tag">❄</span>' : ''}
         </td>
-        <td class="col-city">${s.city}</td>
+        <td class="col-city">${s.town || s.city}</td>
         <td><span class="type-pill">${typeLabel}</span></td>
         <td class="col-num" style="color:${riskColor};font-weight:600">${s.risk_score}</td>
         <td class="col-num">${(s.return_rate || 0).toFixed(1)}%</td>
@@ -553,25 +778,39 @@ function renderStockistTable(content, state) {
   }).join('');
 
   const head = `
-    ${th('Stockist')}${th('City')}${th('Type')}
+    ${th('Stockist')}${th('Town')}${th('Type')}
     ${th('Risk Score', 'class="col-num"')}${th('Return Rate', 'class="col-num"')}
     ${th('Batches at Risk', 'class="col-num"')}${th('Risk Exposure', 'class="col-val"')}${th('')}
   `;
 
   content.innerHTML = `
+    ${mapSectionHTML((city || state) + ' — Stockist Distribution Map')}
     <div class="geo-table-header">
-      <h3 class="geo-table-title">${state} — Distribution Points</h3>
+      <h3 class="geo-table-title">${city ? city + ', ' + state : state} — Distribution Points</h3>
       <span class="geo-table-hint">Click a stockist to view their inventory</span>
     </div>
     ${tableWrap(head, rowsHTML)}
   `;
 
   bindDrills(content);
+
+  const genId = ++mapGenerationId;
+  requestAnimationFrame(function() {
+    if (genId !== mapGenerationId) return;
+    const stateStockists = allStockists
+      .filter(s => s.state === state)
+      .map(s => ({
+        ...s,
+        min_days_to_expiry: s.risk_score >= 70 ? 20 : s.risk_score >= 50 ? 45 : 80
+      }));
+    initGeoInventoryMap(stateStockists, true);
+  });
 }
 
 // ── Level 3: Batch table ───────────────────────────────────────────────────────
 
 async function renderBatchTable(content, stockistId) {
+  destroySupplyChainMap();
   const stockist = getStockist(stockistId);
   content.innerHTML = '<div class="initial-loading"><div class="loading-spinner"></div></div>';
 
@@ -581,9 +820,9 @@ async function renderBatchTable(content, stockistId) {
     const riskColor = detail.risk_score >= 70 ? 'var(--critical)' : detail.risk_score >= 50 ? 'var(--warning)' : 'var(--healthy)';
 
     const rowsHTML = inventory.map(item => {
-      const daysColor = item.days_to_expiry <= 30 ? 'var(--critical)' :
-                        item.days_to_expiry <= 60 ? 'var(--warning)'  :
-                        item.days_to_expiry <= 90 ? 'var(--watch)'    : 'var(--healthy)';
+      const daysColor = item.days_to_expiry <=  90 ? 'var(--critical)' :
+                        item.days_to_expiry <= 270 ? 'var(--warning)'  :
+                        item.days_to_expiry <= 365 ? 'var(--watch)'    : 'var(--healthy)';
       const value = item.quantity * item.trade_price;
 
       return `
@@ -596,7 +835,7 @@ async function renderBatchTable(content, stockistId) {
           <td class="col-therapy">${item.therapy_area}</td>
           <td class="col-mono text-muted">${item.expiry_date}</td>
           <td class="col-num" style="color:${daysColor};font-weight:600">${item.days_to_expiry}d</td>
-          <td><span class="tier-badge tier-${item.tier}">${item.tier.toUpperCase()}</span></td>
+          <td><span class="tier-badge tier-${item.tier}">${item.tier.replace(/-/g, ' ').toUpperCase()}</span></td>
           <td class="col-num">${item.quantity.toLocaleString('en-IN')}</td>
           <td class="col-val">${formatRupees(value)}</td>
         </tr>
@@ -643,10 +882,16 @@ function bindDrills(content) {
     });
   });
 
+  content.querySelectorAll('[data-action="city"]').forEach(row => {
+    row.addEventListener('click', () => {
+      drillDown({ level: 'city', state: row.dataset.state, city: row.dataset.city, label: row.dataset.city });
+    });
+  });
+
   content.querySelectorAll('[data-action="stockist"]').forEach(row => {
     row.addEventListener('click', () => {
       const s = getStockist(row.dataset.stockistId);
-      drillDown({ level: 'stockist', stockistId: row.dataset.stockistId, label: s ? s.name : row.dataset.stockistId });
+      drillDown({ level: 'stockist', stockistId: row.dataset.stockistId, label: row.dataset.town || (s ? s.name : row.dataset.stockistId) });
     });
   });
 }

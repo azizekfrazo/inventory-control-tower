@@ -185,7 +185,7 @@ router.get('/near-expiry-batches', (req, res) => {
              CAST(ROUND(julianday(b.expiry_date) - julianday('now')) AS INTEGER) as dte
       FROM batches b JOIN products p ON b.product_id = p.id
       JOIN inventory_positions ip ON ip.batch_id = b.id
-      WHERE julianday(b.expiry_date) - julianday('now') <= 60 AND ip.quantity > 0
+      WHERE julianday(b.expiry_date) - julianday('now') <= 270 AND ip.quantity > 0
       ORDER BY b.expiry_date ASC
     `).all();
     res.json(rows);

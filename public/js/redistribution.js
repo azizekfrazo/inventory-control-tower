@@ -33,8 +33,8 @@ function buildRecommendations(recs) {
       <div>All near-expiry batches can be absorbed by current sales velocity.</div>
     </div>`;
 
-  const critical = recs.filter(r => r.days_to_expiry <= 30).length;
-  const warning  = recs.filter(r => r.days_to_expiry > 30).length;
+  const critical = recs.filter(r => r.days_to_expiry <= 45).length;
+  const warning  = recs.filter(r => r.days_to_expiry > 45).length;
 
   return `
     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px">
@@ -45,14 +45,14 @@ function buildRecommendations(recs) {
     </div>
     <div class="filter-bar" style="margin-bottom:16px">
       <button class="filter-toggle active" data-filter="all">All (${recs.length})</button>
-      <button class="filter-toggle" data-filter="critical">Critical ≤30d (${critical})</button>
-      <button class="filter-toggle" data-filter="warning">Warning 31-60d (${warning})</button>
+      <button class="filter-toggle" data-filter="critical">Critical ≤45d (${critical})</button>
+      <button class="filter-toggle" data-filter="warning">Warning 46-90d (${warning})</button>
     </div>
     <div id="rec-list">${recs.map((r, i) => recCard(r, i)).join('')}</div>`;
 }
 
 function recCard(r, i) {
-  const tier = r.days_to_expiry <= 30 ? 'critical' : 'warning';
+  const tier = r.days_to_expiry <= 45 ? 'critical' : 'warning';
   const tierColor = tier === 'critical' ? 'var(--critical)' : 'var(--warning)';
   const top = r.destinations[0];
   return `
@@ -109,6 +109,7 @@ function recCard(r, i) {
           </div>`).join('')}
       </div>
       <div style="padding:10px 18px;border-top:1px solid var(--bg-border);display:flex;gap:8px;justify-content:flex-end;background:var(--bg-surface-2)">
+        <button class="btn-create-task" onclick="openTaskModal('${r.batch_id}', '${r.batch_number}', '${r.product_name.replace(/'/g, "\\'")}', ${r.days_to_expiry}, ${Math.round(r.source.value_at_risk || 0)}, '${r.source.stockist_id || ''}')">+ Create Task</button>
         <button class="btn-main-action btn-action" data-i="${i}" style="background:rgba(16,185,129,0.1);border-color:rgba(16,185,129,0.3);color:var(--healthy)">✓ Mark Actioned</button>
         <button class="btn-main-dismiss" data-i="${i}" style="font-size:12px;color:var(--text-muted);padding:4px 10px;border-radius:4px;border:1px solid var(--bg-border);background:var(--bg-surface);cursor:pointer">Dismiss</button>
       </div>

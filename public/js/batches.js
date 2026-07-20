@@ -6,21 +6,39 @@ let expandedBatchId = null;
 
 export async function renderBatches(container) {
   try {
+    const params = new URLSearchParams(window.location.search);
+    const qs = new URLSearchParams();
+    if (params.get('tier'))       qs.set('tier', params.get('tier'));
+    if (params.get('coldchain'))  qs.set('coldchain', params.get('coldchain'));
+    if (params.get('stockistId')) qs.set('stockistId', params.get('stockistId'));
+    const query = qs.toString();
+
     const [batches, areas] = await Promise.all([
-      fetch(`${API_BASE}/api/batches`).then(r => r.json()),
+      fetch(`${API_BASE}/api/batches${query ? '?' + query : ''}`).then(r => r.json()),
       fetch(`${API_BASE}/api/therapy-areas`).then(r => r.json()),
     ]);
     allBatches = batches;
     therapyAreas = areas;
     container.innerHTML = buildBatchesHTML();
     bindFilters();
+
+    // Reflect exact-tier URL param in the dropdown (coarse KPI buckets like
+    // ?tier=critical/warning are already applied server-side, not shown here)
+    const exactTiers = ['expired', 'most-critical', 'high-risk', 'watch', 'safe'];
+    if (exactTiers.includes(params.get('tier'))) {
+      document.getElementById('f-tier').value = params.get('tier');
+    }
+    if (params.get('coldchain') === 'true') {
+      document.getElementById('f-cold').classList.add('active');
+    }
+
     renderTable(allBatches);
 
-    // Auto-highlight if coming from dashboard
-    const highlight = sessionStorage.getItem('highlight-batch');
-    if (highlight) {
+    // Auto-highlight/expand a specific batch (from URL or dashboard handoff)
+    const batchId = params.get('batchId') || sessionStorage.getItem('highlight-batch');
+    if (batchId) {
       sessionStorage.removeItem('highlight-batch');
-      setTimeout(() => expandBatchRow(highlight), 150);
+      setTimeout(() => expandBatchRow(batchId), 150);
     }
   } catch (err) {
     container.innerHTML = `<div class="error-state">Failed to load batches: ${err.message}</div>`;
@@ -32,10 +50,13 @@ function buildBatchesHTML() {
     <div class="filter-bar">
       <select id="f-tier">
         <option value="">All Tiers</option>
-        <option value="critical">Critical</option>
-        <option value="warning">Warning</option>
-        <option value="watch">Watch</option>
-        <option value="healthy">Healthy</option>
+        <option value="expired">Expired</option>
+        <option value="most-critical">Most Critical (0–45d)</option>
+        <option value="critical">Critical (46–90d)</option>
+        <option value="high-risk">High Risk (91–180d)</option>
+        <option value="warning">Warning (181–270d)</option>
+        <option value="watch">Watch (271–365d)</option>
+        <option value="safe">Safe (&gt;365d)</option>
       </select>
       <select id="f-region">
         <option value="">All Regions</option>
@@ -146,7 +167,11 @@ function renderTable(batches) {
       <td class="risk-value-text">${formatRupees(b.risk_value)}</td>
       <td class="text-muted">${b.stockist_count}</td>
       <td>${b.cold_chain ? '<span class="cold-tag">❄</span>' : ''}</td>
-      <td><button class="btn-action expand-btn" data-batch-id="${b.id}">Detail ▾</button></td>
+      <td>
+        <button class="btn-action expand-btn" data-batch-id="${b.id}">Detail ▾</button>
+        ${(b.tier === 'expired' || b.tier === 'most-critical' || b.tier === 'critical') ? `
+        <button class="btn-create-task" onclick="openTaskModal('${b.id}', '${b.batch_number}', '${b.product_name.replace(/'/g, "\\'")}', ${b.days_to_expiry}, ${Math.round(b.risk_value)})">+ Create Task</button>` : ''}
+      </td>
     </tr>
     <tr class="batch-detail-row" id="detail-row-${b.id}" style="display:none">
       <td colspan="12">

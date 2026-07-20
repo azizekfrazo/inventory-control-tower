@@ -1,4 +1,4 @@
-# Inventory Ageing & Near-Expiry Control Tower
+# Near-Expiry Intelligence
 
 A demo-ready pharma inventory intelligence dashboard built for Ekfrazo.
 

@@ -56,13 +56,13 @@ db.exec(`
 
 // ── Products ──────────────────────────────────────────────────────────────────
 const products = [
-  { id: 'P001', name: 'Metformin 500mg',       therapy_area: 'Diabetology',        category: 'chronic',   cold_chain: 0, trade_price: 42.50 },
-  { id: 'P002', name: 'Insulin Glargine 100U', therapy_area: 'Diabetology',        category: 'biologic',  cold_chain: 1, trade_price: 285.00 },
-  { id: 'P003', name: 'Atorvastatin 20mg',     therapy_area: 'Cardiology',         category: 'chronic',   cold_chain: 0, trade_price: 68.00 },
-  { id: 'P004', name: 'Amlodipine 5mg',        therapy_area: 'Cardiology',         category: 'chronic',   cold_chain: 0, trade_price: 35.00 },
-  { id: 'P005', name: 'Amoxicillin 500mg',     therapy_area: 'Infectious Disease', category: 'acute',     cold_chain: 0, trade_price: 28.00 },
-  { id: 'P006', name: 'Azithromycin 500mg',    therapy_area: 'Infectious Disease', category: 'acute',     cold_chain: 0, trade_price: 85.00 },
-  { id: 'P007', name: 'Paclitaxel 300mg',      therapy_area: 'Oncology',           category: 'specialty', cold_chain: 1, trade_price: 4200.00 },
+  { id: 'P001', name: 'Gluconorm-G 500mg',     therapy_area: 'Diabetology',        category: 'chronic',   cold_chain: 0, trade_price: 42.50 },
+  { id: 'P002', name: 'Insuman Basal 100U',    therapy_area: 'Diabetology',        category: 'biologic',  cold_chain: 1, trade_price: 285.00 },
+  { id: 'P003', name: 'Storvas 20mg',          therapy_area: 'Cardiology',         category: 'chronic',   cold_chain: 0, trade_price: 68.00 },
+  { id: 'P004', name: 'Amloz 5mg',             therapy_area: 'Cardiology',         category: 'chronic',   cold_chain: 0, trade_price: 35.00 },
+  { id: 'P005', name: 'Amoxyclav 500mg',       therapy_area: 'Infectious Disease', category: 'acute',     cold_chain: 0, trade_price: 28.00 },
+  { id: 'P006', name: 'Azibact 500mg',         therapy_area: 'Infectious Disease', category: 'acute',     cold_chain: 0, trade_price: 85.00 },
+  { id: 'P007', name: 'Oncotaxel 300mg',       therapy_area: 'Oncology',           category: 'specialty', cold_chain: 1, trade_price: 4200.00 },
   { id: 'P008', name: 'OncoClear 200mg',       therapy_area: 'Oncology',           category: 'specialty', cold_chain: 0, trade_price: 1850.00 },
   { id: 'P009', name: 'Pneumovax 23',          therapy_area: 'Vaccines',           category: 'vaccine',   cold_chain: 1, trade_price: 890.00 },
   { id: 'P010', name: 'Adalimumab 40mg',       therapy_area: 'Rheumatology',       category: 'biologic',  cold_chain: 1, trade_price: 3200.00 },

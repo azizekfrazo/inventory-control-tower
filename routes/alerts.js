@@ -65,7 +65,7 @@ router.post('/test', async (req, res) => {
     const user = db.prepare('SELECT * FROM alert_users WHERE id=?').get(user_id);
     if (!user) return res.status(404).json({ error: 'User not found' });
     db.prepare(
-      "INSERT INTO alert_log (alert_user_id, message_type, recipient_phone, message_body, status) VALUES (?, 'test_alert', ?, 'Test alert sent from Control Tower dashboard.', 'sent')"
+      "INSERT INTO alert_log (alert_user_id, message_type, recipient_phone, message_body, status) VALUES (?, 'test_alert', ?, 'Test alert sent from Near-Expiry Intelligence dashboard.', 'sent')"
     ).run(user.id, user.phone);
     res.json({ success: true, message: `Test alert logged for ${user.name}` });
   } catch (err) {

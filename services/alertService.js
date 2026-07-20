@@ -38,7 +38,7 @@ async function runCriticalAlerts(filterUserId = null) {
     JOIN batches b ON ip.batch_id = b.id
     JOIN products p ON b.product_id = p.id
     JOIN stockists s ON ip.stockist_id = s.id
-    WHERE julianday(b.expiry_date) - julianday('now') <= 30 AND ip.quantity > 0
+    WHERE julianday(b.expiry_date) - julianday('now') <= 45 AND ip.quantity > 0
   `).all();
 
   if (!criticalBatches.length) return { sent: 0, skipped: 0 };

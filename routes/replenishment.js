@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const db = require('../db');
+const { getNearestDC, estimateFreight } = require('../utils/geo');
 
 function daysToExpiry(expiryDate) {
   const today = new Date();
@@ -19,6 +20,7 @@ router.get('/recommendations', (req, res) => {
         p.name as product_name,
         p.category,
         p.trade_price,
+        p.cold_chain,
         SUM(ip.quantity) as total_qty,
         AVG(ip.avg_daily_sales) as avg_ads,
         MIN(b.expiry_date) as nearest_expiry,
@@ -50,7 +52,8 @@ router.get('/recommendations', (req, res) => {
         target_doh: row.target_doh,
         recommended_qty,
         estimated_value_inr: Math.round(recommended_qty * row.trade_price),
-        shelf_life_warning
+        shelf_life_warning,
+        cold_chain: !!row.cold_chain
       };
       if (!byStockist.has(row.stockist_id)) {
         byStockist.set(row.stockist_id, {
@@ -63,10 +66,24 @@ router.get('/recommendations', (req, res) => {
       byStockist.get(row.stockist_id).orders.push(order);
     }
 
-    const recommendations = [...byStockist.values()].map(s => ({
-      ...s,
-      total_order_value: s.orders.reduce((sum, o) => sum + o.estimated_value_inr, 0)
-    })).sort((a, b) => b.total_order_value - a.total_order_value);
+    const dcs = db.prepare('SELECT * FROM distribution_centers').all();
+    const stockistGeo = new Map(
+      db.prepare('SELECT id, lat, lng FROM stockists WHERE lat IS NOT NULL AND lng IS NOT NULL').all()
+        .map(s => [s.id, s])
+    );
+
+    const recommendations = [...byStockist.values()].map(s => {
+      const geo = stockistGeo.get(s.stockist_id);
+      const isColdChain = s.orders.some(o => o.cold_chain);
+      const nearestDC = geo ? getNearestDC(geo.lat, geo.lng, dcs) : null;
+      const freight = nearestDC ? estimateFreight(nearestDC.distanceKm, isColdChain) : null;
+      return {
+        ...s,
+        total_order_value: s.orders.reduce((sum, o) => sum + o.estimated_value_inr, 0),
+        nearestDC,
+        freight
+      };
+    }).sort((a, b) => b.total_order_value - a.total_order_value);
 
     res.json({ recommendations });
   } catch (err) {

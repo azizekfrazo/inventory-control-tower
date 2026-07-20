@@ -83,6 +83,16 @@ function stockistCard(s, i) {
           <span id="repl-chevron-${i}" style="color:var(--text-muted)">▼</span>
         </div>
       </div>
+      ${s.nearestDC ? `
+      <div class="nearest-dc-strip">
+        <span class="dc-label">📦 Nearest DC:</span>
+        <span class="dc-name">${s.nearestDC.name}</span>
+        <span class="dc-divider">·</span>
+        <span class="dc-distance">${s.nearestDC.distanceKm} km</span>
+        <span class="dc-divider">·</span>
+        <span class="dc-cost">~₹${s.freight.cost} freight</span>
+        <span class="dc-pill">${s.freight.days}d delivery</span>
+      </div>` : ''}
       <div id="repl-body-${i}" style="display:none;border-top:1px solid var(--bg-border)">
         <div class="table-scroll">
           <table class="data-table">

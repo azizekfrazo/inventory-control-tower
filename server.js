@@ -23,6 +23,8 @@ function getDB() {
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
+const { getBatchTier } = require('./utils/tiers');
+
 function daysToExpiry(expiryDate) {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
@@ -31,10 +33,7 @@ function daysToExpiry(expiryDate) {
 }
 
 function getTier(days) {
-  if (days <= 30) return 'critical';
-  if (days <= 60) return 'warning';
-  if (days <= 90) return 'watch';
-  return 'healthy';
+  return getBatchTier(days).cssClass.replace('tier-', '');
 }
 
 // ── Dashboard Summary ─────────────────────────────────────────────────────────
@@ -60,13 +59,17 @@ app.get('/api/dashboard/summary', (req, res) => {
       const tier = getTier(days);
       const val = batch.total_qty * batch.trade_price;
 
-      if (tier === 'critical') {
+      // Buckets widened to real-world pharma rejection windows:
+      // critical = expired/most-critical/critical (<=90d, no channel accepts),
+      // warning  = high-risk/warning (91-270d, proactive action zone),
+      // watch    = 271-365d, healthy = safe (>365d)
+      if (tier === 'expired' || tier === 'most-critical' || tier === 'critical') {
         criticalBatches++;
         totalStockAtRisk += batch.total_qty;
         riskValueCritical += val;
         totalRiskValue += val;
         if (batch.cold_chain) coldChainAtRisk.add(batch.id);
-      } else if (tier === 'warning') {
+      } else if (tier === 'high-risk' || tier === 'warning') {
         warningBatches++;
         totalStockAtRisk += batch.total_qty;
         totalRiskValue += val;
@@ -104,17 +107,23 @@ app.get('/api/dashboard/summary', (req, res) => {
 app.get('/api/batches', (req, res) => {
   const db = getDB();
   try {
-    const { tier, region, therapy_area } = req.query;
+    const { tier, region, therapy_area, stockistId, coldchain } = req.query;
 
     const conditions = ['1=1'];
     const params = [];
 
     if (tier) {
       const tierMap = {
-        critical: "b.expiry_date <= date('now', '+30 days')",
-        warning:  "b.expiry_date > date('now', '+30 days') AND b.expiry_date <= date('now', '+60 days')",
-        watch:    "b.expiry_date > date('now', '+60 days') AND b.expiry_date <= date('now', '+90 days')",
-        healthy:  "b.expiry_date > date('now', '+90 days')"
+        // Coarse buckets used by dashboard KPI drill-downs
+        critical: "b.expiry_date <= date('now', '+90 days')",
+        warning:  "b.expiry_date > date('now', '+90 days') AND b.expiry_date <= date('now', '+270 days')",
+        // Exact tier buckets for granular Batch Explorer filtering
+        expired:       "b.expiry_date < date('now')",
+        'most-critical': "b.expiry_date >= date('now') AND b.expiry_date <= date('now', '+45 days')",
+        'high-risk':   "b.expiry_date > date('now', '+90 days') AND b.expiry_date <= date('now', '+180 days')",
+        watch:         "b.expiry_date > date('now', '+270 days') AND b.expiry_date <= date('now', '+365 days')",
+        safe:          "b.expiry_date > date('now', '+365 days')",
+        healthy:       "b.expiry_date > date('now', '+365 days')"
       };
       if (tierMap[tier]) conditions.push(tierMap[tier]);
     }
@@ -132,6 +141,19 @@ app.get('/api/batches', (req, res) => {
         WHERE s2.region = ?
       )`);
       params.push(region);
+    }
+
+    if (stockistId) {
+      conditions.push(`b.id IN (
+        SELECT DISTINCT ip2.batch_id
+        FROM inventory_positions ip2
+        WHERE ip2.stockist_id = ?
+      )`);
+      params.push(stockistId);
+    }
+
+    if (coldchain === 'true') {
+      conditions.push('p.cold_chain = 1');
     }
 
     const rows = db.prepare(`
@@ -220,17 +242,17 @@ app.get('/api/stockists', (req, res) => {
       SELECT
         s.*,
         COUNT(DISTINCT CASE
-          WHEN b.expiry_date <= date('now', '+90 days') THEN b.id
+          WHEN b.expiry_date <= date('now', '+270 days') THEN b.id
         END) as batches_at_risk,
         COALESCE(SUM(CASE
-          WHEN b.expiry_date <= date('now', '+90 days') THEN ip.quantity ELSE 0
+          WHEN b.expiry_date <= date('now', '+270 days') THEN ip.quantity ELSE 0
         END), 0) as total_qty_at_risk,
         COALESCE(SUM(CASE
-          WHEN b.expiry_date <= date('now', '+90 days')
+          WHEN b.expiry_date <= date('now', '+270 days')
           THEN CAST(ip.quantity AS REAL) * p.trade_price ELSE 0
         END), 0) as risk_value,
         MAX(CASE
-          WHEN p.cold_chain = 1 AND b.expiry_date <= date('now', '+90 days') THEN 1 ELSE 0
+          WHEN p.cold_chain = 1 AND b.expiry_date <= date('now', '+270 days') THEN 1 ELSE 0
         END) as has_cold_chain_risk
       FROM stockists s
       LEFT JOIN inventory_positions ip ON ip.stockist_id = s.id
@@ -241,6 +263,45 @@ app.get('/api/stockists', (req, res) => {
     `).all();
 
     res.json(rows);
+  } finally {
+    db.close();
+  }
+});
+
+// ── Stockists Geo (map data with min days to expiry) ──────────────────────────
+
+app.get('/api/stockists/geo', (req, res) => {
+  const db = getDB();
+  try {
+    const rows = db.prepare(`
+      SELECT
+        s.id,
+        s.name,
+        s.city,
+        s.state,
+        s.region,
+        s.lat,
+        s.lng,
+        s.risk_score,
+        COUNT(DISTINCT CASE
+          WHEN b.expiry_date <= date('now', '+90 days') THEN b.id
+        END) AS batches_at_risk,
+        MIN(CASE
+          WHEN ip.batch_id IS NOT NULL THEN CAST(julianday(b.expiry_date) - julianday('now') AS INTEGER)
+        END) AS min_days_to_expiry,
+        COALESCE(SUM(CASE
+          WHEN b.expiry_date <= date('now', '+90 days')
+          THEN CAST(ip.quantity AS REAL) * p.trade_price ELSE 0
+        END), 0) AS risk_value
+      FROM stockists s
+      LEFT JOIN inventory_positions ip ON ip.stockist_id = s.id
+      LEFT JOIN batches b ON ip.batch_id = b.id
+      LEFT JOIN products p ON b.product_id = p.id
+      GROUP BY s.id
+      ORDER BY s.risk_score DESC
+    `).all();
+
+    res.json({ stockists: rows });
   } finally {
     db.close();
   }
@@ -285,15 +346,15 @@ app.get('/api/regions/summary', (req, res) => {
     const rows = db.prepare(`
       SELECT
         s.region,
-        COUNT(DISTINCT CASE WHEN b.expiry_date <= date('now', '+30 days') THEN b.id END) as critical_batches,
+        COUNT(DISTINCT CASE WHEN b.expiry_date <= date('now', '+90 days') THEN b.id END) as critical_batches,
         COUNT(DISTINCT CASE
-          WHEN b.expiry_date > date('now', '+30 days') AND b.expiry_date <= date('now', '+60 days')
+          WHEN b.expiry_date > date('now', '+90 days') AND b.expiry_date <= date('now', '+270 days')
           THEN b.id END) as warning_batches,
         COALESCE(SUM(CASE
-          WHEN b.expiry_date <= date('now', '+60 days') THEN ip.quantity ELSE 0
+          WHEN b.expiry_date <= date('now', '+270 days') THEN ip.quantity ELSE 0
         END), 0) as total_qty_at_risk,
         COALESCE(SUM(CASE
-          WHEN b.expiry_date <= date('now', '+60 days')
+          WHEN b.expiry_date <= date('now', '+270 days')
           THEN CAST(ip.quantity AS REAL) * p.trade_price ELSE 0
         END), 0) as risk_value
       FROM stockists s
@@ -319,25 +380,26 @@ app.get('/api/charts/expiry-timeline', (req, res) => {
       SELECT
         CAST((julianday(b.expiry_date) - julianday('now')) / 7 AS INTEGER) as week_index,
         CASE
-          WHEN b.expiry_date <= date('now', '+30 days') THEN 'critical'
-          WHEN b.expiry_date <= date('now', '+60 days') THEN 'warning'
+          WHEN b.expiry_date <= date('now', '+90 days') THEN 'critical'
+          WHEN b.expiry_date <= date('now', '+270 days') THEN 'warning'
           ELSE 'watch'
         END as tier,
         COALESCE(SUM(ip.quantity), 0) as total_qty
       FROM batches b
       JOIN inventory_positions ip ON ip.batch_id = b.id
-      WHERE b.expiry_date BETWEEN date('now') AND date('now', '+84 days')
+      WHERE b.expiry_date BETWEEN date('now') AND date('now', '+364 days')
       GROUP BY week_index, tier
       ORDER BY week_index
     `).all();
 
-    const labels = Array.from({ length: 12 }, (_, i) => `Wk ${i + 1}`);
-    const critical = new Array(12).fill(0);
-    const warning  = new Array(12).fill(0);
-    const watch    = new Array(12).fill(0);
+    const WEEKS = 52;
+    const labels = Array.from({ length: WEEKS }, (_, i) => `Wk ${i + 1}`);
+    const critical = new Array(WEEKS).fill(0);
+    const warning  = new Array(WEEKS).fill(0);
+    const watch    = new Array(WEEKS).fill(0);
 
     for (const row of rows) {
-      const idx = Math.max(0, Math.min(11, row.week_index));
+      const idx = Math.max(0, Math.min(WEEKS - 1, row.week_index));
       if (row.tier === 'critical') critical[idx] += row.total_qty;
       else if (row.tier === 'warning') warning[idx] += row.total_qty;
       else watch[idx] += row.total_qty;
@@ -361,7 +423,7 @@ app.get('/api/charts/therapy-risk', (req, res) => {
       FROM batches b
       JOIN products p ON b.product_id = p.id
       JOIN inventory_positions ip ON ip.batch_id = b.id
-      WHERE b.expiry_date <= date('now', '+90 days')
+      WHERE b.expiry_date <= date('now', '+270 days')
       GROUP BY p.therapy_area
       ORDER BY risk_value DESC
       LIMIT 6
@@ -382,9 +444,9 @@ app.get('/api/charts/region-heatmap', (req, res) => {
       SELECT
         s.region,
         CASE
-          WHEN b.expiry_date <= date('now', '+30 days') THEN 'critical'
-          WHEN b.expiry_date <= date('now', '+60 days') THEN 'warning'
-          WHEN b.expiry_date <= date('now', '+90 days') THEN 'watch'
+          WHEN b.expiry_date <= date('now', '+90 days') THEN 'critical'
+          WHEN b.expiry_date <= date('now', '+270 days') THEN 'warning'
+          WHEN b.expiry_date <= date('now', '+365 days') THEN 'watch'
           ELSE 'healthy'
         END as tier,
         COUNT(DISTINCT b.id) as batch_count
@@ -429,7 +491,7 @@ app.post('/api/ai/query', async (req, res) => {
         JOIN products p ON b.product_id = p.id
         JOIN inventory_positions ip ON ip.batch_id = b.id
         JOIN stockists s ON ip.stockist_id = s.id
-        WHERE b.expiry_date <= date('now', '+90 days')
+        WHERE b.expiry_date <= date('now', '+270 days')
         ORDER BY b.expiry_date ASC
       `).all();
 
@@ -440,7 +502,7 @@ app.post('/api/ai/query', async (req, res) => {
 
       context = 'AT-RISK INVENTORY:\n';
       for (const r of atRisk) {
-        const tier = r.days_left <= 30 ? 'CRITICAL' : r.days_left <= 60 ? 'WARNING' : 'WATCH';
+        const tier = getBatchTier(r.days_left).tier;
         context += `- ${r.batch_number} (${r.product_name}, ${r.therapy_area})${r.cold_chain ? ' ❄' : ''}: ` +
                    `${r.days_left}d left [${tier}], ${r.quantity} units @ ${r.stockist_name} (${r.region}, ${r.state})\n`;
       }
@@ -497,12 +559,25 @@ const reportsRoutes        = require('./routes/reports');
 const replenishmentRoutes  = require('./routes/replenishment');
 const alertsRoutes         = require('./routes/alerts');
 const digestRoutes         = require('./routes/digest');
+const tasksRoutes          = require('./routes/tasks');
 
 app.use('/api/redistribution', redistributionRoutes);
 app.use('/api/reports',        reportsRoutes);
 app.use('/api/replenishment',  replenishmentRoutes);
 app.use('/api/alerts',         alertsRoutes);
 app.use('/api/digest',         digestRoutes);
+app.use('/api/tasks',          tasksRoutes);
+
+// ── Task Assignee Recipients ─────────────────────────────────────────────────
+app.get('/api/alert-recipients', (req, res) => {
+  try {
+    const db = require('./db');
+    const rows = db.prepare('SELECT id, name, role, email, phone FROM alert_users WHERE active = 1 ORDER BY name').all();
+    res.json(rows);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
 
 // ── Demo Data Seeder (new module tables) ─────────────────────────────────────
 app.post('/api/demo/seed', (req, res) => {
@@ -567,11 +642,20 @@ app.get('/api/status', (req, res) => {
 require('./cron/alertCron');
 require('./cron/digestCron');
 
-// ── SPA fallback ──────────────────────────────────────────────────────────────
-app.get('*', (req, res) => {
-  res.sendFile(path.join(__dirname, 'public', 'index.html'));
-});
+// ── Serve React build in production ──────────────────────────────────────────
+const clientDist = path.join(__dirname, 'client', 'dist');
+if (require('fs').existsSync(clientDist)) {
+  app.use(express.static(clientDist));
+  app.get('*', (req, res) => {
+    res.sendFile(path.join(clientDist, 'index.html'));
+  });
+} else {
+  // Dev fallback: serve old vanilla SPA
+  app.get('*', (req, res) => {
+    res.sendFile(path.join(__dirname, 'public', 'index.html'));
+  });
+}
 
 app.listen(PORT, () => {
-  console.log(`\n  Inventory Control Tower running at http://localhost:${PORT}\n`);
+  console.log(`\n  Near-Expiry Intelligence running at http://localhost:${PORT}\n`);
 });

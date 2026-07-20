@@ -26,31 +26,31 @@ function buildDashboardHTML(s, batches) {
 
   return `
     <div class="kpi-row">
-      <div class="kpi-card kpi-critical${s.criticalBatches > 0 ? ' has-value' : ''}" style="animation-delay:0ms">
+      <a href="/batches?tier=critical" class="kpi-card kpi-critical kpi-clickable${s.criticalBatches > 0 ? ' has-value' : ''}" style="animation-delay:0ms">
         <div class="kpi-label">Critical Batches</div>
         <div class="kpi-value" data-target="${s.criticalBatches}">${s.criticalBatches}</div>
-        <div class="kpi-sub">&le;30 days to expiry</div>
-      </div>
-      <div class="kpi-card kpi-warning" style="animation-delay:80ms">
-        <div class="kpi-label">Warning Batches</div>
+        <div class="kpi-sub">&le;90 days to expiry</div>
+      </a>
+      <a href="/batches?tier=warning" class="kpi-card kpi-warning kpi-clickable" style="animation-delay:80ms">
+        <div class="kpi-label">Watch Batches</div>
         <div class="kpi-value" data-target="${s.warningBatches}">${s.warningBatches}</div>
-        <div class="kpi-sub">&le;60 days to expiry</div>
-      </div>
+        <div class="kpi-sub">&le;270 days to expiry</div>
+      </a>
       <div class="kpi-card kpi-watch" style="animation-delay:160ms">
         <div class="kpi-label">Total Risk Value</div>
         <div class="kpi-value" id="kpi-risk-val">${formatRupees(rv)}</div>
         <div class="kpi-sub ${rvClass}">Incl. warning &amp; watch tiers</div>
       </div>
-      <div class="kpi-card kpi-cold" style="animation-delay:240ms">
+      <a href="/batches?coldchain=true&tier=critical" class="kpi-card kpi-cold kpi-clickable" style="animation-delay:240ms">
         <div class="kpi-label">Cold Chain at Risk</div>
         <div class="kpi-value" data-target="${s.coldChainAtRisk}">${s.coldChainAtRisk}</div>
         <div class="kpi-sub">❄ Temperature-sensitive batches</div>
-      </div>
-      <div class="kpi-card kpi-accent" style="animation-delay:320ms">
+      </a>
+      <a href="/stockists?minRisk=65" class="kpi-card kpi-accent kpi-clickable" style="animation-delay:320ms">
         <div class="kpi-label">High Risk Stockists</div>
         <div class="kpi-value" data-target="${s.highRiskStockists}">${s.highRiskStockists}</div>
         <div class="kpi-sub">Risk score &gt;65</div>
-      </div>
+      </a>
     </div>
 
     <div class="charts-row">
@@ -97,7 +97,11 @@ function buildDashboardHTML(s, batches) {
                 <td class="font-mono">${b.total_quantity_at_risk.toLocaleString('en-IN')}</td>
                 <td class="risk-value-text">${formatRupees(b.risk_value)}</td>
                 <td class="text-muted">${b.stockist_count}</td>
-                <td><button class="btn-action" data-batch-id="${b.id}">View Detail →</button></td>
+                <td>
+                  <button class="btn-action" data-batch-id="${b.id}">View Detail →</button>
+                  ${(b.tier === 'expired' || b.tier === 'most-critical' || b.tier === 'critical') ? `
+                  <button class="btn-create-task" onclick="openTaskModal('${b.id}', '${b.batch_number}', '${b.product_name.replace(/'/g, "\\'")}', ${b.days_to_expiry}, ${Math.round(b.risk_value)})">+ Create Task</button>` : ''}
+                </td>
               </tr>
             `).join('')}
           </tbody>
@@ -137,9 +141,9 @@ function animateKPIs(summary) {
 }
 
 const CHART_COLORS = {
-  critical: 'rgba(239,68,68,0.85)',
-  warning:  'rgba(245,158,11,0.85)',
-  watch:    'rgba(59,130,246,0.85)',
+  critical: 'rgba(192,57,43,0.85)',
+  warning:  'rgba(230,126,34,0.85)',
+  watch:    'rgba(0,77,153,0.8)',
 };
 
 function renderTimelineChart(data) {
@@ -163,13 +167,13 @@ function renderTimelineChart(data) {
       plugins: {
         legend: {
           position: 'top',
-          labels: { color: '#94a3b8', font: { size: 11, family: 'DM Sans' }, boxWidth: 10, padding: 14 }
+          labels: { color: '#4A5568', font: { size: 11, family: 'DM Sans' }, boxWidth: 10, padding: 14 }
         },
-        tooltip: { backgroundColor: '#1a2235', borderColor: '#1e2d45', borderWidth: 1, titleColor: '#f1f5f9', bodyColor: '#94a3b8' }
+        tooltip: { backgroundColor: '#1A2B3C', borderColor: '#E2E8F0', borderWidth: 1, titleColor: '#FFFFFF', bodyColor: '#94a3b8' }
       },
       scales: {
-        x: { stacked: true, grid: { color: 'rgba(255,255,255,0.04)' }, ticks: { color: '#94a3b8', font: { size: 11 } } },
-        y: { stacked: true, grid: { color: 'rgba(255,255,255,0.06)' }, ticks: { color: '#94a3b8', font: { size: 11 } } }
+        x: { stacked: true, grid: { color: 'rgba(0,0,0,0.05)' }, ticks: { color: '#718096', font: { size: 11 } } },
+        y: { stacked: true, grid: { color: 'rgba(0,0,0,0.05)' }, ticks: { color: '#718096', font: { size: 11 } } }
       }
     }
   });
@@ -181,7 +185,7 @@ function renderTherapyChart(data, totalRisk) {
   if (!canvas) return;
   canvas.height = 220;
 
-  const colors = ['#6366f1','#ef4444','#f59e0b','#10b981','#06b6d4','#8b5cf6'];
+  const colors = ['#007A8A','#C0392B','#E67E22','#27AE60','#004D99','#8b5cf6'];
 
   const chart = new Chart(canvas, {
     type: 'doughnut',
@@ -190,7 +194,7 @@ function renderTherapyChart(data, totalRisk) {
       datasets: [{
         data: data.map(d => Math.round(d.risk_value)),
         backgroundColor: colors,
-        borderColor: '#111827',
+        borderColor: '#FFFFFF',
         borderWidth: 2,
         hoverOffset: 6
       }]
@@ -202,13 +206,13 @@ function renderTherapyChart(data, totalRisk) {
       plugins: {
         legend: {
           position: 'bottom',
-          labels: { color: '#94a3b8', font: { size: 11, family: 'DM Sans' }, boxWidth: 10, padding: 10 }
+          labels: { color: '#4A5568', font: { size: 11, family: 'DM Sans' }, boxWidth: 10, padding: 10 }
         },
         tooltip: {
-          backgroundColor: '#1a2235',
-          borderColor: '#1e2d45',
+          backgroundColor: '#1A2B3C',
+          borderColor: '#E2E8F0',
           borderWidth: 1,
-          titleColor: '#f1f5f9',
+          titleColor: '#FFFFFF',
           bodyColor: '#94a3b8',
           callbacks: {
             label: ctx => {

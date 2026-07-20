@@ -9,7 +9,11 @@ export async function renderStockists(container) {
     allStockists = stockists;
     container.innerHTML = buildStockistsHTML(stockists);
     bindSortButtons();
-    renderGrid(allStockists);
+
+    const params = new URLSearchParams(window.location.search);
+    const minRisk = parseInt(params.get('minRisk'), 10);
+    const filtered = !isNaN(minRisk) ? allStockists.filter(s => s.risk_score >= minRisk) : allStockists;
+    renderGrid(filtered);
   } catch (err) {
     container.innerHTML = `<div class="error-state">Failed to load stockists: ${err.message}</div>`;
   }
@@ -104,7 +108,7 @@ function buildCard(s, index) {
         </div>
         <div class="stockist-stat">
           <span class="stockist-stat-label">Batches at Risk</span>
-          <span class="stockist-stat-value">${s.batches_at_risk} batches</span>
+          <a href="/batches?stockistId=${s.id}" class="batch-count-link">${s.batches_at_risk} batches</a>
         </div>
         <div class="stockist-stat">
           <span class="stockist-stat-label">Exposure</span>

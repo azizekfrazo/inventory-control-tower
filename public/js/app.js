@@ -8,6 +8,8 @@ import { renderReplenishment }  from './replenishment.js';
 import { renderWriteOff }       from './writeoff.js';
 import { renderAlerts }         from './alerts-mgmt.js';
 import { renderDigest }         from './digest-mgmt.js';
+import { initSidebarLock }      from './sidebar-lock.js';
+import { initTaskModal }        from './tasks.js';
 
 export const API_BASE = '';
 
@@ -22,11 +24,16 @@ export function formatRupees(value) {
 }
 
 export function tierBadge(tier) {
-  return `<span class="tier-badge tier-${tier}">${tier.toUpperCase()}</span>`;
+  return `<span class="tier-badge tier-${tier}">${tier.replace(/-/g, ' ').toUpperCase()}</span>`;
 }
 
 export function daysDisplay(days) {
-  const cls = days <= 30 ? 'critical' : days <= 60 ? 'warning' : days <= 90 ? 'watch' : 'healthy';
+  const cls = days <   0 ? 'expired' :
+              days <=  45 ? 'most-critical' :
+              days <=  90 ? 'critical' :
+              days <= 180 ? 'high-risk' :
+              days <= 270 ? 'warning' :
+              days <= 365 ? 'watch' : 'safe';
   return `<span class="days-left days-${cls}">${days}d</span>`;
 }
 
@@ -84,8 +91,9 @@ function updateLastUpdated() {
 
 export function navigate(path) {
   clearCharts();
-  const route = getRoute(path);
-  window.history.pushState({}, '', path);
+  const url = new URL(path, window.location.origin);
+  const route = getRoute(url.pathname);
+  window.history.pushState({}, '', url.pathname + url.search);
   document.getElementById('page-title').textContent = route.title;
   updateNav(route.page);
 
@@ -104,7 +112,15 @@ document.querySelectorAll('.nav-item').forEach(item => {
   });
 });
 
-window.addEventListener('popstate', () => navigate(window.location.pathname));
+// Global delegation for any in-app link (KPI tiles, batch-count links, etc.)
+document.addEventListener('click', e => {
+  const link = e.target.closest('a[href^="/"]');
+  if (!link || link.classList.contains('nav-item')) return;
+  e.preventDefault();
+  navigate(link.getAttribute('href'));
+});
+
+window.addEventListener('popstate', () => navigate(window.location.pathname + window.location.search));
 
 document.getElementById('refresh-btn').addEventListener('click', () => {
   navigate(window.location.pathname);
@@ -112,4 +128,6 @@ document.getElementById('refresh-btn').addEventListener('click', () => {
 
 // ── Boot ──────────────────────────────────────────────────────────────────────
 
+initSidebarLock();
+initTaskModal();
 navigate(window.location.pathname);

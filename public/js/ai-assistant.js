@@ -62,7 +62,7 @@ function buildAILayout() {
         <div class="chat-messages" id="chat-messages">
           <div class="chat-welcome">
             <div class="chat-welcome-icon">✦</div>
-            <h3>Inventory AI Assistant</h3>
+            <h3>AI Assistant – Near-Expiry Intelligence</h3>
             <p>Ask me anything about your batch expiry risks, stockist performance, or supply chain actions.</p>
             <div class="suggested-prompts" id="suggested-prompts">
               ${prompts.map(p => `<button class="prompt-pill" data-prompt="${p}">${p}</button>`).join('')}
@@ -99,11 +99,11 @@ async function loadContextPanel() {
     const statsEl = document.getElementById('context-stats');
     if (statsEl) {
       statsEl.innerHTML = `
-        ${contextRow('Critical Batches', `<span style="color:var(--critical);font-weight:600">${summary.criticalBatches}</span>`)}
-        ${contextRow('Warning Batches',  `<span style="color:var(--warning);font-weight:600">${summary.warningBatches}</span>`)}
+        ${contextRowLink('Critical Batches', `<span style="color:var(--critical);font-weight:600">${summary.criticalBatches}</span>`, '/batches?tier=critical')}
+        ${contextRowLink('Warning Batches',  `<span style="color:var(--warning);font-weight:600">${summary.warningBatches}</span>`, '/batches?tier=warning')}
         ${contextRow('Total Risk Value', formatRupees(summary.totalRiskValue))}
-        ${contextRow('Cold Chain at Risk', `${summary.coldChainAtRisk} batches`)}
-        ${contextRow('High Risk Stockists', summary.highRiskStockists)}
+        ${contextRowLink('Cold Chain at Risk', `${summary.coldChainAtRisk} batches`, '/batches?coldchain=true&tier=critical')}
+        ${contextRowLink('High Risk Stockists', summary.highRiskStockists, '/stockists?minRisk=65')}
       `;
     }
 
@@ -128,6 +128,15 @@ function contextRow(label, value) {
       <span class="context-stat-label">${label}</span>
       <span class="context-stat-value">${value}</span>
     </div>
+  `;
+}
+
+function contextRowLink(label, value, href) {
+  return `
+    <a href="${href}" class="context-stat-row ai-stat-link">
+      <span class="context-stat-label">${label}</span>
+      <span class="context-stat-value">${value}</span>
+    </a>
   `;
 }
 
